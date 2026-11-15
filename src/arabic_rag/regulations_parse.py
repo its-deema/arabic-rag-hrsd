@@ -15,6 +15,7 @@ import pymupdf  # PyMuPDF
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data/raw/regulations"
+CATEGORIES = ["regulation", "evidence", "procedure", "system", "violations"]
 OUT = ROOT / "data/processed"
 
 ARABIC = re.compile(r"[\u0621-\u064A]")  # the 28 base letters plus hamza forms
@@ -38,6 +39,12 @@ def clean(text: str) -> str:
     text = BIDI_MARKS.sub("", text)
     text = re.sub(r"[ \t]+", " ", text)
     return re.sub(r"\n\s*\n+", "\n", text).strip()
+
+
+def arabic_share(text: str) -> float:
+    """Share of the letters that are Arabic. Garbage text and English pages score low."""
+    letters = [c for c in text if c.isalpha()]
+    return len(ARABIC.findall(text)) / max(len(letters), 1)
 
 
 def word_order(text: str) -> tuple[int, int]:
@@ -91,15 +98,20 @@ def grade(raw: str, pages: int) -> dict:
 
 
 def main() -> None:
-    regs = json.loads((RAW / "regulations.json").read_text(encoding="utf-8"))
+    regs = []
+    for category in CATEGORIES:  # one combined file for all categories
+        index = RAW / category / "regulations.json"
+        if index.exists():
+            for reg in json.loads(index.read_text(encoding="utf-8")):
+                regs.append({**reg, "category": category})
     OUT.mkdir(parents=True, exist_ok=True)
     seen_hashes: dict[str, str] = {}
-    report, kept_pages = [], 0
+    report, kept_pages, dropped_pages = [], 0, 0
 
     with (OUT / "regulations.jsonl").open("w", encoding="utf-8") as out:
         for reg in regs:
             for pdf in reg["pdfs"]:
-                path = RAW / pdf["file"]
+                path = RAW / reg["category"] / pdf["file"]
                 digest = hashlib.sha1(path.read_bytes()).hexdigest()
                 if digest in seen_hashes:  # the same file attached twice
                     report.append({"file": pdf["file"], "regulation": reg["title"],
@@ -121,10 +133,14 @@ def main() -> None:
                     text = flip_words(clean(raw)) if flip else clean(raw)
                     if len(text) < 30:
                         continue  # blank or near-blank page
+                    if arabic_share(text) < 0.6:
+                        dropped_pages += 1
+                        continue  # mostly non-Arabic letters: garbage text layer or an English page
                     kept_pages += 1
                     out.write(json.dumps({
                         "id": f"{pdf['file'][4:-4]}_p{number}",  # e.g. reg012_1_p3
                         "regulation_id": reg["id"],
+                        "category": reg["category"],
                         "title": reg["title"],
                         "published": reg["published"],
                         "audience": reg["audience"],
@@ -149,6 +165,7 @@ def main() -> None:
     print(f"{len(report)} PDFs checked")
     for verdict, count in sorted(verdicts.items(), key=lambda kv: -kv[1]):
         print(f"  {count:3}  {verdict}")
+    print(f"{dropped_pages} pages dropped because they were mostly non-Arabic letters")
     print(f"{kept_pages} pages of usable text saved to {OUT / 'regulations.jsonl'}")
     print(f"Full report: {OUT / 'pdf_quality.csv'}")
 

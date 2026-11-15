@@ -1,7 +1,12 @@
-"""Step 2 for regulations: build an index from the listing, then download each page and its PDF."""
+"""Step 2 for regulations: build an index from the listing, then download each page and its PDF.
+
+Run all categories:      python -m arabic_rag.regulation_pages
+Run just one category:   python -m arabic_rag.regulation_pages evidence
+"""
 import html
 import json
 import re
+import sys
 import time
 from pathlib import Path
 from urllib.parse import unquote, urljoin
@@ -9,8 +14,9 @@ from urllib.parse import unquote, urljoin
 import requests
 from lxml import html as lh
 
+from .regulations import CATEGORIES, RAW
+
 BASE = "https://www.hrsd.gov.sa"
-RAW = Path("data/raw/regulations")
 DELAY = 2
 
 
@@ -27,9 +33,9 @@ def field(slots: dict, name: str) -> dict | None:
     return None
 
 
-def read_listing() -> list[dict]:
+def read_listing(raw: Path, prefix: str) -> list[dict]:
     """One entry per regulation, from the saved listing pages."""
-    pages = sorted((RAW / "list").glob("page_*.json"), key=lambda p: int(p.stem.split("_")[1]))
+    pages = sorted((raw / "list").glob("page_*.json"), key=lambda p: int(p.stem.split("_")[1]))
     regs = []
     for path in pages:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -42,7 +48,7 @@ def read_listing() -> list[dict]:
             body = field(slots, "body")
             tags = field(slots, "tags")
             regs.append({
-                "id": f"reg{len(regs) + 1:03d}",
+                "id": f"{prefix}{len(regs) + 1:03d}",
                 "title": text_of(title),
                 "url": unquote(urljoin(BASE, href)),
                 "summary": text_of(body["items"][0]["content"]["output"]["#markup"]) if body else "",
@@ -64,33 +70,73 @@ def pdf_links(page_html: str, page_url: str) -> list[str]:
     return links
 
 
-def main() -> None:
-    regs = read_listing()
-    print(f"{len(regs)} regulations in the listing")
-    (RAW / "pages").mkdir(parents=True, exist_ok=True)
-    (RAW / "pdf").mkdir(parents=True, exist_ok=True)
+def is_complete_pdf(path: Path) -> bool:
+    """True if the file exists and ends with the %%EOF marker every finished PDF has."""
+    if not path.exists():
+        return False
+    with path.open("rb") as f:
+        f.seek(max(path.stat().st_size - 1024, 0))
+        return b"%%EOF" in f.read()
+
+
+def download_pdf(url: str, path: Path, tries: int = 3) -> bool:
+    """Download a PDF, retrying slow or broken downloads. Returns False if every try failed."""
+    for attempt in range(1, tries + 1):
+        time.sleep(DELAY * attempt)  # wait a bit longer after each failure
+        try:
+            p = requests.get(url, timeout=(15, 180))  # 15 s to connect, 180 s between chunks
+            p.raise_for_status()
+            path.write_bytes(p.content)  # bytes, not text: a PDF is a binary file
+            return True
+        except requests.RequestException as e:
+            print(f"    try {attempt}/{tries} failed for {unquote(url)[-60:]}: {type(e).__name__}")
+    return False
+
+
+def download_category(category: str) -> None:
+    raw = RAW / category
+    index = raw / "regulations.json"
+    if index.exists():
+        done = json.loads(index.read_text(encoding="utf-8"))
+        if not any(r.get("failed_pdfs") for r in done):
+            print(f"[{category}] already downloaded, skipping (delete regulations.json to redo it)")
+            return
+        print(f"[{category}] retrying the PDFs that failed last time")
+    regs = read_listing(raw, CATEGORIES[category])
+    print(f"[{category}] {len(regs)} items in the listing")
+    (raw / "pages").mkdir(parents=True, exist_ok=True)
+    (raw / "pdf").mkdir(parents=True, exist_ok=True)
 
     for reg in regs:
-        time.sleep(DELAY)
-        r = requests.get(reg["url"], timeout=30)
-        r.raise_for_status()
         reg["page_file"] = f"pages/{reg['id']}.html"
-        (RAW / reg["page_file"]).write_text(r.text, encoding="utf-8")
+        page_path = raw / reg["page_file"]
+        if page_path.exists():  # saved by an earlier run that was interrupted: reuse it
+            page_html = page_path.read_text(encoding="utf-8")
+        else:
+            time.sleep(DELAY)
+            r = requests.get(reg["url"], timeout=30)
+            r.raise_for_status()
+            page_html = r.text
+            page_path.write_text(page_html, encoding="utf-8")
 
         reg["pdfs"] = []
-        for i, pdf_url in enumerate(pdf_links(r.text, r.url), start=1):
-            time.sleep(DELAY)
-            p = requests.get(pdf_url, timeout=120)
-            p.raise_for_status()
+        for i, pdf_url in enumerate(pdf_links(page_html, reg["url"]), start=1):
             name = f"pdf/{reg['id']}_{i}.pdf"
-            (RAW / name).write_bytes(p.content)  # bytes, not text: a PDF is a binary file
-            reg["pdfs"].append({"url": unquote(pdf_url), "file": name, "kb": len(p.content) // 1024})
+            pdf_path = raw / name
+            if not is_complete_pdf(pdf_path) and not download_pdf(pdf_url, pdf_path):
+                reg.setdefault("failed_pdfs", []).append(unquote(pdf_url))
+                continue  # give up on this one file, keep going with the rest
+            reg["pdfs"].append({"url": unquote(pdf_url), "file": name, "kb": pdf_path.stat().st_size // 1024})
         print(f"{reg['id']} {len(reg['pdfs'])} pdf  {reg['title'][:60]}")
 
-    (RAW / "regulations.json").write_text(json.dumps(regs, ensure_ascii=False, indent=2), encoding="utf-8")
+    (raw / "regulations.json").write_text(json.dumps(regs, ensure_ascii=False, indent=2), encoding="utf-8")
+    failed = [(r["id"], u) for r in regs for u in r.get("failed_pdfs", [])]
+    if failed:
+        print(f"[{category}] {len(failed)} PDFs could not be downloaded (re-run later to retry): {failed}")
     no_pdf = [r["id"] for r in regs if not r["pdfs"]]
     print(f"Done. {len(no_pdf)} regulations without a PDF: {no_pdf}")
 
 
 if __name__ == "__main__":
-    main()
+    for category in sys.argv[1:] or list(CATEGORIES):
+        download_category(category)

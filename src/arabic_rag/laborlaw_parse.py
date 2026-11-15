@@ -22,6 +22,8 @@ def articles_in(page_html: str) -> list[dict]:
     body = lh.fromstring(page_html).xpath(BODY)[0]
     articles, section, current = [], None, None
     for el in body.iter("h1", "h2", "h3", "h4", "h5", "p", "li"):
+        if el.xpath("ancestor::p | ancestor::li"):
+            continue
         text = clean(el.text_content())
         if not text:
             continue
