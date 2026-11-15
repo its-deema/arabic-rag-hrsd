@@ -32,7 +32,6 @@ def extract_pages(pdf_path: str) -> list[PageText]:
 
 
 def check_quality(text: str) -> dict:
-    """Return simple signals; a human still looks at the sample."""
     chars = [c for c in text if not c.isspace()]
     n = len(chars) or 1
     words = text.split()
