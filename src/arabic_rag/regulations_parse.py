@@ -27,6 +27,7 @@ BIDI_MARKS = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]")  # invisibl
 ORDER_PAIRS = {("وزارة", "الموارد"), ("الموارد", "البشرية"), ("اللائحة", "التنفيذية"),
                ("المملكة", "العربية"), ("العربية", "السعودية"), ("التنمية", "الاجتماعية"),
                ("هذه", "اللائحة"), ("هذا", "النظام")}
+SKIP = {"sys003"}
 
 def fix_lam_alef(text: str) -> str:
     """Fix the لأ / لإ / لآ ligature that came out swapped: واألفكار -> والأفكار."""
@@ -110,6 +111,9 @@ def main() -> None:
 
     with (OUT / "regulations.jsonl").open("w", encoding="utf-8") as out:
         for reg in regs:
+            if reg["id"] in SKIP:
+                continue
+            
             for pdf in reg["pdfs"]:
                 path = RAW / reg["category"] / pdf["file"]
                 digest = hashlib.sha1(path.read_bytes()).hexdigest()
