@@ -7,7 +7,7 @@ Run from the repo root:  python -m arabic_rag.evaluate
 """
 import json
 from pathlib import Path
-
+import sys
 from .bm25 import BM25
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,8 +23,19 @@ def main():
     chunks = load(ROOT / "data/processed/chunks.jsonl")
     questions = [q for q in load(ROOT / "eval/questions.jsonl") if q["answerable"]]
 
-    print(f"Indexing {len(chunks)} chunks ...")
-    index = BM25().fit([c["title"] + "\n" + c["text"] for c in chunks])
+    method = sys.argv[1] if len(sys.argv) > 1 else "bm25"
+    print(f"Method: {method}, {len(chunks)} chunks")
+    texts = [c["title"] + "\n" + c["text"] for c in chunks]
+    ids = [c["id"] for c in chunks]
+    if method == "dense":
+        from .embed import Dense
+        index = Dense(ids)
+    elif method == "hybrid":
+        from .embed import Dense
+        from .hybrid import Hybrid
+        index = Hybrid(BM25().fit(texts), Dense(ids))
+    else:
+        index = BM25().fit(texts)
 
     hits, rr, misses = 0, 0.0, []
     for q in questions:
