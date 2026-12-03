@@ -14,7 +14,6 @@ eval/             eval questions (committed: this is the ground truth)
 src/arabic_rag/   the package: one download + one parse script per source, plus helpers
                   (web: HTML text, extract: PDF, articles: split legal text, normalize)
 tests/            pytest
-notebooks/        exploration
 ```
 
 ## Setup
@@ -32,6 +31,3 @@ python -m arabic_rag.faq_parse        # -> data/processed/faq.jsonl (739 Q&A)
 python -m arabic_rag.laborlaw         # Labor Law index + 16 chapters -> data/raw/laborlaw/
 python -m arabic_rag.laborlaw_parse   # -> data/processed/laborlaw.jsonl (249 articles, 38 repealed)
 ```
-
-## Status
-Week 1: FAQs and Labor Law collected. Next: regulation pages and their PDFs, then the eval set.
