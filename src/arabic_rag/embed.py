@@ -38,9 +38,12 @@ class Dense:
 
     def __init__(self, chunk_ids):
         saved = json.loads((DATA / "embeddings_ids.json").read_text())
-        if saved != chunk_ids:
-            raise SystemExit("chunks.jsonl changed since embedding: run python -m arabic_rag.embed again")
-        self.vectors = np.load(DATA / "embeddings.npy")
+        row = {cid: n for n, cid in enumerate(saved)}
+        missing = [cid for cid in chunk_ids if cid not in row]
+        if missing:
+            raise SystemExit(f"{len(missing)} chunks have no vector yet: run python -m arabic_rag.embed again")
+        # Chunks only removed? Keep just their rows, in chunks.jsonl order. No re-embedding needed.
+        self.vectors = np.load(DATA / "embeddings.npy")[[row[cid] for cid in chunk_ids]]
         self.model = load_model()
 
     def search(self, query, k=5):

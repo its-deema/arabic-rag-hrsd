@@ -18,6 +18,25 @@ SIZE = 250        # words per piece
 OVERLAP = 50      # words shared between two neighbouring pieces
 NOISE = re.compile(r"^.*Classification:.*$", re.MULTILINE)  # repeated PDF header
 
+# Civil-service (government employee) documents. Our users are private-sector,
+# and these rules differ (e.g. 36 leave days), so they only confuse answers.
+GOVERNMENT = {
+    "sys011",  # نظام الخدمة المدنية
+    "sys006", "reg018",  # نظام الانضباط الوظيفي ولائحته
+    "reg039", "reg025",  # اللائحة التنفيذية للموارد البشرية في الخدمة المدنية + أطرها
+    "reg011", "reg032",  # لائحة الوظائف الدبلوماسية
+    "reg016",  # لائحة الوظائف الصحية
+    "reg026", "reg033",  # لائحة الوظائف التعليمية + إطارها
+    "reg031",  # لائحة المعينين على بند الأجور في الجهات الإدارية
+    "reg034",  # لائحة المستخدمين
+    "reg038",  # لائحة الحقوق والمزايا المالية
+    "evi043",  # دليل الموظف الجديد - لائحة الموارد البشرية
+    "evi045",  # التدريب والابتعاث والإيفاد
+    "evi053",  # الأجهزة الحكومية والتمركز حول المستفيد
+    "evi078",  # التخطيط الاستراتيجي للقوى العاملة في القطاع الحكومي
+    "evi087",  # نقاط الترقية بالمفاضلة
+}
+
 
 def read(name):
     with open(DATA / name, encoding="utf-8") as f:
@@ -51,6 +70,8 @@ def faq_chunks():
 
 def regulation_chunks():
     for r in read("regulations.jsonl"):
+        if r["id"][:6] in GOVERNMENT:
+            continue
         text = NOISE.sub("", r["text"]).strip()
         pieces = split_words(text)
         for n, piece in enumerate(pieces, start=1):

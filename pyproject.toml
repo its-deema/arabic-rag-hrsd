@@ -14,6 +14,7 @@ dependencies = [
 # Added phase by phase, so week 1 installs fast.
 retrieval = ["rank-bm25>=0.2", "qdrant-client>=1.9", "FlagEmbedding>=1.2", "sentence-transformers>=3.0"]
 arabic = ["camel-tools>=1.5"]
+llm = ["anthropic", "python-dotenv>=1.0"]
 app = ["fastapi>=0.110", "uvicorn>=0.29", "streamlit>=1.35"]
 dev = ["pytest>=8.0"]
 
