@@ -23,7 +23,7 @@ TOKENS = {"input": 0, "output": 0}
 _client = None
 
 
-def generate(prompt, system=None, max_tokens=4000, model=None):
+def generate(prompt, system=None, max_tokens=4000, model=None, **extra):
     """Send one prompt, return the model's text answer. model=None means MODEL."""
     global _client
     if _client is None:
@@ -36,6 +36,7 @@ def generate(prompt, system=None, max_tokens=4000, model=None):
         max_tokens=max_tokens,  # upper limit for thinking + answer together
         messages=[{"role": "user", "content": prompt}],
         **kwargs,
+        **extra,  # any other API option, e.g. thinking={"type": "disabled"}
     )
     TOKENS["input"] += response.usage.input_tokens
     TOKENS["output"] += response.usage.output_tokens

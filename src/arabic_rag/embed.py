@@ -61,10 +61,15 @@ class Dense:
         self.vectors = np.load(DATA / "embeddings.npy")[[row[cid] for cid in chunk_ids]]
         self.model = load_model()
 
-    def search(self, query, k=5):
+    def search_scored(self, query, k=5):
+        """Like search(), but also returns each chunk's similarity: [(index, score), ...]."""
         q = self.model.encode([query], normalize_embeddings=True)[0]
         scores = self.vectors @ q          # cosine similarity (vectors are normalized)
-        return np.argsort(-scores)[:k].tolist()
+        best = np.argsort(-scores)[:k]
+        return [(int(i), float(scores[i])) for i in best]
+
+    def search(self, query, k=5):
+        return [i for i, _ in self.search_scored(query, k)]
 
 
 if __name__ == "__main__":

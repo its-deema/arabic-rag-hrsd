@@ -24,13 +24,14 @@ def main():
     out_path = out_dir / f"answers_{MODEL}.jsonl"
 
     answered = wrong_refusal = right_refusal = made_up = 0
-    cited_right = bad_cites = 0
+    cited_right = bad_cites = with_unverified = 0
     problems = []
     with open(out_path, "w", encoding="utf-8") as out:
         for n, q in enumerate(questions, start=1):
             r = rag.ask(q["question"])
             print(f"{n}/{len(questions)} {q['id']}", "abstained" if r["abstained"] else "answered")
             bad_cites += len(r["bad_citations"])
+            with_unverified += bool(r.get("unverified_numbers"))
             if q["answerable"]:
                 if r["abstained"]:
                     wrong_refusal += 1
@@ -50,7 +51,8 @@ def main():
             row = {"id": q["id"], "question": q["question"], "answerable": q["answerable"],
                    "reference": q["answer"], "answer": r["answer"], "cited": r["cited"],
                    "wanted": q["sources"], "retrieved": r["retrieved"],
-                   "bad_citations": r["bad_citations"]}
+                   "bad_citations": r["bad_citations"],
+                   "unverified_numbers": r.get("unverified_numbers", [])}
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     n_yes = sum(q["answerable"] for q in questions)
@@ -60,6 +62,7 @@ def main():
     print(f"               answers citing a labelled right source: {cited_right}/{answered}")
     print(f"Unanswerable ({n_no}): correctly refused {right_refusal}, answered anyway {made_up}")
     print(f"Bad citations (ids we never gave it): {bad_cites}")
+    print(f"Answers with numbers not in their cited sources: {with_unverified}")
     print(f"Tokens: {TOKENS}")
     if problems:
         print(f"\n{len(problems)} problems:")

@@ -15,8 +15,16 @@ import sys
 
 from .evaluate import ROOT, load
 from .generate import MODEL, TOKENS, generate
+from .guardrails import check
+from .numbers import check_numbers
 
 TOP_K = 5
+# Guardrail 2: if even the best chunk is less similar than this, the answer is
+# almost surely not in our data, so we say "I don't know" without calling the LLM.
+# Picked with evaluate_threshold: answerable and unanswerable questions overlap
+# (0.50 to 0.67), and the lowest answerable ones are Saudi dialect. So this is
+# only a floor for hopeless questions, safely below the lowest answerable (0.499).
+MIN_SCORE = 0.40
 NO_ANSWER = "لا تتوفر لدي معلومات كافية في المصادر المتاحة للإجابة على هذا السؤال."
 
 SYSTEM = f"""You answer questions about the Saudi private-sector Labor Law and the
@@ -64,17 +72,30 @@ class RAG:
     def retrieve(self, question):
         """Top 5 chunks, at most one per document, so one page can't fill two slots."""
         found, seen = [], set()
-        for i in self.index.search(question, k=50):
+        for i, score in self.index.search_scored(question, k=50):
             c = self.chunks[i]
             if c["doc_id"] not in seen:
                 seen.add(c["doc_id"])
-                found.append(c)
+                found.append(dict(c, score=round(score, 3)))  # a copy, with its similarity
             if len(found) == TOP_K:
                 break
         return found
 
-    def ask(self, question, model=None):
+    def ask(self, question, model=None, guard=True):
+        # Guardrail 1: mask personal data, block off-topic questions and attacks.
+        g = check(question) if guard else {"question": question, "pii": [], "label": "labor",
+                                           "blocked": False, "message": None}
+        if g["blocked"]:  # stop here: no search, no answering LLM, no cost
+            return {"question": g["question"], "answer": g["message"], "abstained": False,
+                    "blocked": g["label"], "pii": g["pii"], "cited": [], "bad_citations": [],
+                    "retrieved": [], "sources": []}
+        question = g["question"]  # from here on, only the masked question is used
+
         found = self.retrieve(question)
+        if MIN_SCORE is not None and found[0]["score"] < MIN_SCORE:  # guardrail 2
+            return {"question": question, "answer": NO_ANSWER, "abstained": True,
+                    "blocked": "low_score", "pii": g["pii"], "cited": [], "bad_citations": [],
+                    "retrieved": [c["doc_id"] for c in found], "sources": found}
         sources = "\n\n".join(
             f'<source id="{c["doc_id"]}">\n{c["title"]}\n{c["text"]}\n</source>' for c in found
         )
@@ -91,6 +112,11 @@ class RAG:
             "bad_citations": [c for c in cited if c not in given],  # should always be empty
             "retrieved": [c["doc_id"] for c in found],
             "sources": found,  # the full chunks, so a UI can show their text
+            "blocked": None,
+            "pii": g["pii"],
+            # Guardrail 3: numbers the cited sources don't contain (often the model's own
+            # calculations; shown as a "please verify" note, not blocked).
+            "unverified_numbers": check_numbers(answer, found),
         }
 
 
@@ -102,4 +128,5 @@ if __name__ == "__main__":
     print(f"\nRetrieved:     {result['retrieved']}")
     print(f"Cited:         {result['cited']}")
     print(f"Bad citations: {result['bad_citations']}")
+    print(f"Unverified numbers: {result.get('unverified_numbers', [])}")
     print(f"Tokens:        {TOKENS}")
