@@ -23,8 +23,8 @@ TOKENS = {"input": 0, "output": 0}
 _client = None
 
 
-def generate(prompt, system=None, max_tokens=4000):
-    """Send one prompt, return the model's text answer."""
+def generate(prompt, system=None, max_tokens=4000, model=None):
+    """Send one prompt, return the model's text answer. model=None means MODEL."""
     global _client
     if _client is None:
         import anthropic
@@ -32,7 +32,7 @@ def generate(prompt, system=None, max_tokens=4000):
 
     kwargs = {"system": system} if system else {}
     response = _client.messages.create(
-        model=MODEL,
+        model=model or MODEL,
         max_tokens=max_tokens,  # upper limit for thinking + answer together
         messages=[{"role": "user", "content": prompt}],
         **kwargs,

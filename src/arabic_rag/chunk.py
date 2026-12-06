@@ -17,6 +17,11 @@ MAX_WORDS = 300   # pages longer than this get split
 SIZE = 250        # words per piece
 OVERLAP = 50      # words shared between two neighbouring pieces
 NOISE = re.compile(r"^.*Classification:.*$", re.MULTILINE)  # repeated PDF header
+DECOR = re.compile(r'^\s*!".*$', re.MULTILINE)  # decorative-font titles that come out as symbols
+WORD = re.compile(r"[\u0621-\u064A]+")
+BULLET = re.compile(r"^[ \t]*([•▪◦●○■□➢✓o\-–])[ \t]*\n[ \t]*", re.MULTILINE)  # "•" alone on its line
+ICON_NUMBER = re.compile(r"^[ \t]*0\d[ \t]*\n", re.MULTILINE)  # "01", "02": numbers drawn inside icons
+TATWEEL = "\u0640"  # the stretching line in يـجوز: decoration, not a letter
 
 # Civil-service (government employee) documents. Our users are private-sector,
 # and these rules differ (e.g. 36 leave days), so they only confuse answers.
@@ -41,6 +46,58 @@ GOVERNMENT = {
 def read(name):
     with open(DATA / name, encoding="utf-8") as f:
         return [json.loads(line) for line in f]
+
+
+class ArabicFixer:
+    """Repairs the two most common PDF extraction bugs in Arabic text.
+
+    Some PDFs store the lam-alef ligature (لا) in visual order, so it comes out
+    as "ال", and lam-meem (لم) as "مل":
+        االجتماعية -> الاجتماعية   (a word never starts with اال)
+        املوارد    -> الموارد      (only if the fixed word is a known word)
+        ال يجوز    -> لا يجوز      (a lone "ال" is never a real word)
+        ال تي      -> التي         (...but sometimes it's a split word)
+    For the lone "ال", we let the data decide: how often does the next word
+    follow "لا", and how often does it appear glued to "ال", in all our text?
+    """
+
+    def __init__(self, texts):
+        texts = [t.replace(TATWEEL, "") for t in texts]
+        self.vocab = Counter(w for t in texts for w in WORD.findall(t))
+        self.after_la = Counter(m.group(1) for t in texts
+                                for m in re.finditer(r"(?<!\S)لا\s+([\u0621-\u064A]+)", t))
+        self.counts = Counter()
+
+    def _alef_lam(self, m):
+        self.counts["اال -> الا"] += 1
+        return "الا" + m.group(1)
+
+    def _lam_meem(self, m):
+        word = m.group(0)
+        fixed = "الم" + word[3:]
+        if self.vocab[fixed] > self.vocab[word]:
+            self.counts["امل -> الم"] += 1
+            return fixed
+        return word
+
+    def _lone_al(self, m):
+        word = m.group(1)
+        as_la, as_glued = self.after_la[word], self.vocab["ال" + word]
+        verb_like = word[0] in "يتنأ"  # present-tense verbs start with ي ت ن أ
+        if (as_la and verb_like) or as_la >= max(as_glued, 1) or (not as_glued and verb_like and len(word) >= 3):
+            self.counts["ال x -> لا x"] += 1
+            return "لا " + word
+        if as_glued:
+            self.counts["ال x -> الx"] += 1
+            return "ال" + word
+        return m.group(0)  # not sure: leave it
+
+    def fix(self, text):
+        text = DECOR.sub("", text).replace(TATWEEL, "")
+        text = re.sub(r"(?<![\u0621-\u064A])اال([\u0621-\u064A]*)", self._alef_lam, text)
+        text = re.sub(r"(?<![\u0621-\u064A])امل[\u0621-\u064A]*", self._lam_meem, text)
+        text = re.sub(r"(?<![\u0621-\u0652])ال\s+([\u0621-\u064A]{2,})", self._lone_al, text)
+        return text
 
 
 def split_words(text):
@@ -68,29 +125,38 @@ def faq_chunks():
                "text": r["question"] + "\n" + r["answer"], "url": r["source"]}
 
 
-def regulation_chunks():
+def regulation_chunks(fixer):
     for r in read("regulations.jsonl"):
         if r["id"][:6] in GOVERNMENT:
             continue
-        text = NOISE.sub("", r["text"]).strip()
+        text = fixer.fix(NOISE.sub("", r["text"]))
+        text = ICON_NUMBER.sub("", BULLET.sub(r"\1 ", text)).strip()  # glue each bullet to its line
         pieces = split_words(text)
         for n, piece in enumerate(pieces, start=1):
             yield {"id": r["id"] if len(pieces) == 1 else f"{r['id']}#{n}",
                    "source": "regulation", "doc_id": r["id"],
                    "title": f"{r['title']} (صفحة {r['page']})",
-                   "text": piece, "url": r["pdf_url"]}
+                   "text": piece, "url": f"{r['pdf_url']}#page={r['page']}"}  # opens at that page
 
 
 def main():
     counts = Counter()
+    # Word counts from ALL our text (the clean HTML law + FAQ, and the PDFs).
+    fixer = ArabicFixer([r["text"] for r in read("laborlaw.jsonl")]
+                        + [r["question"] + " " + r["answer"] for r in read("faq.jsonl")]
+                        + [r["text"] for r in read("regulations.jsonl")])
     with open(DATA / "chunks.jsonl", "w", encoding="utf-8") as out:
-        for make in (law_chunks, faq_chunks, regulation_chunks):
+        for make in (law_chunks, faq_chunks, lambda: regulation_chunks(fixer)):
             for chunk in make():
                 out.write(json.dumps(chunk, ensure_ascii=False) + "\n")
                 counts[chunk["source"]] += 1
     for source, n in counts.items():
         print(f"{source:11} {n:5} chunks")
     print(f"total       {sum(counts.values()):5} -> {DATA / 'chunks.jsonl'}")
+    print("\nPDF Arabic repairs:")
+    for kind, n in fixer.counts.items():
+        print(f"  {kind:14} {n:6}")
+    print("Chunk text changed: run python -m arabic_rag.embed again.")
 
 
 if __name__ == "__main__":

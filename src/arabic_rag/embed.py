@@ -3,6 +3,7 @@
 Build once (slow, a few minutes):   python -m arabic_rag.embed
 Then evaluate:                       python -m arabic_rag.evaluate dense
 """
+import hashlib
 import json
 from pathlib import Path
 
@@ -22,6 +23,11 @@ def load_model():
     return model
 
 
+def text_hash(chunk):
+    """A short fingerprint of a chunk's text: if the text changes, so does this."""
+    return hashlib.md5((chunk["title"] + "\n" + chunk["text"]).encode()).hexdigest()[:12]
+
+
 def build():
     chunks = [json.loads(line) for line in open(DATA / "chunks.jsonl", encoding="utf-8")]
     texts = [c["title"] + "\n" + c["text"] for c in chunks]
@@ -30,6 +36,7 @@ def build():
                                   normalize_embeddings=True)
     np.save(DATA / "embeddings.npy", vectors.astype(np.float32))
     (DATA / "embeddings_ids.json").write_text(json.dumps([c["id"] for c in chunks]))
+    (DATA / "embeddings_hashes.json").write_text(json.dumps({c["id"]: text_hash(c) for c in chunks}))
     print("Saved", vectors.shape, "->", DATA / "embeddings.npy")
 
 
@@ -42,6 +49,14 @@ class Dense:
         missing = [cid for cid in chunk_ids if cid not in row]
         if missing:
             raise SystemExit(f"{len(missing)} chunks have no vector yet: run python -m arabic_rag.embed again")
+        # Same ids but changed text would silently give stale vectors, so compare fingerprints.
+        hashes_file = DATA / "embeddings_hashes.json"
+        saved_hashes = json.loads(hashes_file.read_text()) if hashes_file.exists() else {}
+        current = {json.loads(l)["id"]: text_hash(json.loads(l))
+                   for l in open(DATA / "chunks.jsonl", encoding="utf-8")}
+        changed = [cid for cid in chunk_ids if saved_hashes.get(cid) != current.get(cid)]
+        if changed:
+            raise SystemExit(f"{len(changed)} chunks changed since embedding: run python -m arabic_rag.embed again")
         # Chunks only removed? Keep just their rows, in chunks.jsonl order. No re-embedding needed.
         self.vectors = np.load(DATA / "embeddings.npy")[[row[cid] for cid in chunk_ids]]
         self.model = load_model()

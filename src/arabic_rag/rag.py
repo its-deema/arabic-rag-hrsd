@@ -73,13 +73,13 @@ class RAG:
                 break
         return found
 
-    def ask(self, question):
+    def ask(self, question, model=None):
         found = self.retrieve(question)
         sources = "\n\n".join(
             f'<source id="{c["doc_id"]}">\n{c["title"]}\n{c["text"]}\n</source>' for c in found
         )
         prompt = f"{sources}\n\nQuestion: {question}"
-        answer = generate(prompt, system=SYSTEM).strip()
+        answer = generate(prompt, system=SYSTEM, model=model).strip()
 
         given = {c["doc_id"] for c in found}
         cited = sorted(set(re.findall(r"\[([A-Za-z0-9_#]+)\]", answer)))
@@ -90,6 +90,7 @@ class RAG:
             "cited": cited,
             "bad_citations": [c for c in cited if c not in given],  # should always be empty
             "retrieved": [c["doc_id"] for c in found],
+            "sources": found,  # the full chunks, so a UI can show their text
         }
 
 

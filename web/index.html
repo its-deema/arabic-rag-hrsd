@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مساعد نظام العمل</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* ---------- Colors and sizes in one place ---------- */
+  :root {
+    --bg: #f5f6f4; --card: #ffffff; --text: #17201d; --muted: #66706c; --faint: #9aa29e;
+    --line: #e3e7e4; --accent: #0b6b57; --accent-dark: #08503f; --accent-soft: #e6f2ee;
+    --mark: #fff1b8; --mark-strong: #ffd95a;
+    --info: #6b4e00; --info-soft: #fdf6e3; --info-line: #f1dfae; --bad: #b42318;
+    --radius: 14px; --shadow: 0 1px 2px rgba(16,24,20,.04), 0 4px 16px rgba(16,24,20,.05);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, select, textarea { font: inherit; color: inherit; }
+
+  /* ---------- Top bar ---------- */
+  .topbar { background: var(--card); border-bottom: 1px solid var(--line); }
+  .topbar .in { max-width: 880px; margin: 0 auto; padding: 14px 20px; display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 10px; background: var(--accent); color: #fff;
+    display: grid; place-items: center; font-weight: 700; font-size: 1.15rem;
+  }
+  .brand b { display: block; font-weight: 600; line-height: 1.3; }
+  .brand span { color: var(--muted); font-size: .82rem; }
+  .model { margin-inline-start: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .85rem; }
+  .model select {
+    direction: ltr; border: 1px solid var(--line); background: var(--bg); border-radius: 8px;
+    padding: 5px 10px; font-size: .85rem; cursor: pointer;
+  }
+
+  main { max-width: 880px; margin: 0 auto; padding: 36px 20px 80px; }
+  .hero h1 { margin: 0 0 4px; font-size: 1.7rem; font-weight: 600; }
+  .hero p { margin: 0 0 22px; color: var(--muted); }
+
+  /* ---------- Question box ---------- */
+  form {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow); padding: 6px; transition: border-color .15s, box-shadow .15s;
+  }
+  form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+  textarea {
+    width: 100%; min-height: 84px; resize: vertical; border: 0; outline: 0; background: none;
+    padding: 12px 14px; font-size: 1.05rem;
+  }
+  textarea::placeholder { color: var(--faint); }
+  .bar { display: flex; align-items: center; gap: 10px; padding: 4px 8px 6px; }
+  .hint { color: var(--faint); font-size: .8rem; }
+  kbd { direction: ltr; display: inline-block; font-family: inherit; font-size: .75rem; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; }
+  .send {
+    margin-inline-start: auto; border: 0; border-radius: 10px; background: var(--accent); color: #fff;
+    padding: 8px 20px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 8px;
+  }
+  .send:hover { background: var(--accent-dark); }
+  .send:disabled { opacity: .55; cursor: default; }
+  .send svg { transform: scaleX(-1); }
+
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .examples span { color: var(--muted); font-size: .85rem; width: 100%; }
+  .chip {
+    border: 1px solid var(--line); background: var(--card); border-radius: 999px;
+    padding: 5px 14px; font-size: .9rem; cursor: pointer; transition: border-color .15s, color .15s;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ---------- Loading ---------- */
+  .loading { margin-top: 32px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; }
+  .loading .step { color: var(--accent); font-weight: 500; margin-bottom: 14px; display: flex; align-items: center; gap: 10px; }
+  .spinner { width: 16px; height: 16px; border: 2px solid var(--accent-soft); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  .sk { height: 12px; border-radius: 6px; margin: 10px 0; background: linear-gradient(90deg, #eef1ef 25%, #f7f8f7 50%, #eef1ef 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+  /* ---------- Answer ---------- */
+  .label { font-size: .8rem; font-weight: 600; color: var(--muted); letter-spacing: .02em; margin: 34px 0 10px; display: flex; align-items: center; gap: 8px; }
+  .label .count { background: var(--line); color: var(--muted); border-radius: 999px; padding: 0 8px; font-weight: 500; }
+  .answer { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px 24px 14px; }
+  .answer .body p { margin: 0 0 10px; }
+  .answer .body ul, .answer .body ol { margin: 0 0 10px; padding-inline-start: 22px; }
+  .answer .body li { margin-bottom: 6px; }
+  .answer [data-line] { border-radius: 6px; transition: background .15s; }
+  .answer [data-line].on { background: var(--accent-soft); }
+  .answer.abstain { background: var(--info-soft); border-color: var(--info-line); color: var(--info); }
+  .answer.abstain [data-line].on { background: none; }
+  .answer.abstain .foot { border-color: var(--info-line); }
+  .foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; color: var(--muted); font-size: .82rem; }
+  .foot .ltr { direction: ltr; }
+  .ghost { margin-inline-start: auto; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 3px 12px; font-size: .82rem; cursor: pointer; }
+  .ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .warn { color: var(--bad); font-size: .85rem; margin-top: 8px; }
+
+  /* Citation numbers inside the answer */
+  .cite {
+    display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; margin-inline: 4px 1px;
+    border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: .72rem; font-weight: 600;
+    text-decoration: none; vertical-align: 2px; cursor: pointer; transition: background .15s, color .15s;
+  }
+  .cite:hover, .cite.on { background: var(--accent); color: #fff; }
+
+  /* ---------- Sources ---------- */
+  .source {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px;
+    transition: box-shadow .2s, border-color .2s; scroll-margin-top: 20px;
+  }
+  .source.cited { border-inline-start: 4px solid var(--accent); }
+  .source.flash { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+  .source summary { list-style: none; cursor: pointer; padding: 12px 16px; display: flex; gap: 10px; align-items: center; }
+  .source summary::-webkit-details-marker { display: none; }
+  .num { flex: none; width: 24px; height: 24px; border-radius: 7px; background: var(--accent); color: #fff; font-size: .8rem; font-weight: 600; display: grid; place-items: center; }
+  .source:not(.cited) .num { background: var(--line); color: var(--muted); }
+  .stitle { font-weight: 500; flex: 1; min-width: 0; }
+  .type { flex: none; font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 9px; }
+  .chev { flex: none; color: var(--faint); transition: transform .2s; }
+  .source[open] .chev { transform: rotate(180deg); }
+  .stext { position: relative; padding: 0 16px 6px; margin: 0 16px; white-space: pre-wrap; font-size: .95rem; color: #39423e; max-height: 340px; overflow: auto; border-top: 1px solid var(--line); padding-top: 12px; }
+  .stext mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 1px 0; transition: background .15s; }
+  .stext mark.on { background: var(--mark-strong); }
+  .slinks { display: flex; gap: 16px; align-items: center; padding: 8px 16px 12px; font-size: .82rem; color: var(--muted); }
+  .slinks a { color: var(--accent); text-decoration: none; font-weight: 500; }
+  .slinks a:hover { text-decoration: underline; }
+  .legend { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 14px; height: 10px; border-radius: 3px; background: var(--mark); display: inline-block; }
+
+  .more { margin-top: 18px; }
+  .more > summary { cursor: pointer; color: var(--muted); font-size: .88rem; margin-bottom: 10px; }
+
+  .error { margin-top: 28px; background: #fef3f2; border: 1px solid #fecdca; color: var(--bad); border-radius: var(--radius); padding: 14px 18px; }
+  footer { text-align: center; color: var(--faint); font-size: .78rem; margin-top: 50px; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+  @media (max-width: 560px) { .brand span, .hint { display: none; } .hero h1 { font-size: 1.35rem; } }
+</style>
+</head>
+<body>
+<div class="topbar"><div class="in">
+  <div class="logo">ع</div>
+  <div class="brand"><b>مساعد نظام العمل</b><span>مبني على المصادر الرسمية لوزارة الموارد البشرية والتنمية الاجتماعية</span></div>
+  <label class="model">النموذج
+    <select id="model">
+      <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
+      <option value="claude-opus-5-5">Claude Opus 5.5</option>
+      <option value="claude-haiku-5-5">Claude Haiku 5.5</option>
+    </select>
+  </label>
+</div></div>
+
+<main>
+  <div class="hero">
+    <h1>اسأل عن نظام العمل السعودي</h1>
+    <p>إجابات مبنية على نظام العمل ولوائحه والأسئلة الشائعة الرسمية، مع الإشارة إلى المصدر لكل معلومة.</p>
+  </div>
+
+  <form id="form">
+    <textarea id="q" placeholder="اكتب سؤالك هنا..." required></textarea>
+    <div class="bar">
+      <span class="hint"><kbd>⌘</kbd> + <kbd>Enter</kbd> للإرسال</span>
+      <button class="send" id="btn" type="submit">
+        إرسال
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+    </div>
+  </form>
+
+  <div class="examples" id="examples">
+    <span>أمثلة:</span>
+    <button class="chip" type="button">كم مدة الإجازة السنوية للعامل؟</button>
+    <button class="chip" type="button">كيف تحسب مكافأة نهاية الخدمة؟</button>
+    <button class="chip" type="button">كم أقصى مدة لفترة التجربة؟</button>
+    <button class="chip" type="button">كم عدد ساعات العمل في رمضان؟</button>
+  </div>
+
+  <div class="loading" id="loading" hidden>
+    <div class="step"><div class="spinner"></div><span id="step"></span></div>
+    <div class="sk" style="width:92%"></div><div class="sk" style="width:78%"></div><div class="sk" style="width:85%"></div>
+  </div>
+
+  <div class="error" id="error" hidden></div>
+
+  <section id="result" hidden>
+    <div class="label">الإجابة</div>
+    <div class="answer" id="answer">
+      <div class="body" id="body"></div>
+      <div class="warn" id="warn" hidden></div>
+      <div class="foot">
+        <span id="took"></span>
+        <span class="ltr" id="usedModel"></span>
+        <button class="ghost" id="copy" type="button">نسخ الإجابة</button>
+      </div>
+    </div>
+
+    <div id="citedWrap">
+      <div class="label">المصادر المستشهد بها <span class="count" id="citedCount"></span></div>
+      <div id="cited"></div>
+    </div>
+    <details class="more" id="moreWrap">
+      <summary><span id="moreLabel">مصادر أخرى تم البحث فيها</span> (<span id="moreCount"></span>)</summary>
+      <div id="more"></div>
+    </details>
+  </section>
+
+  <footer>نموذج تجريبي · قد تحتوي الإجابات على أخطاء، والمرجع النهائي هو النص الرسمي.</footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// Make text safe to put in HTML (so "<" in a source can't break the page).
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+const TYPES = {law: "نظام العمل", regulation: "لائحة / دليل", faq: "سؤال شائع"};
+const STEPS = ["البحث في المصادر الرسمية...", "قراءة المواد ذات الصلة...", "صياغة الإجابة..."];
+
+// Cited sources get numbers 1, 2, 3 in the order the answer first mentions them.
+function numberCitations(answer) {
+  const order = [];
+  for (const m of answer.matchAll(/\[([A-Za-z0-9_#]+)\]/g)) if (!order.includes(m[1])) order.push(m[1]);
+  return order;
+}
+
+// Turn the model's simple markdown into HTML: **bold**, "- " lists, "1. " lists,
+// paragraphs, and [law111] citations into small numbered links.
+// Every non-empty line gets data-line="i", the same numbering the server uses for highlights.
+function render(text, order, titles) {
+  const inline = s => esc(s)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\s*\[([A-Za-z0-9_#]+)\]/g, (_, id) => {
+      const n = order.indexOf(id) + 1;
+      return `<a class="cite" data-id="${id}" title="${esc(titles[id] || id)}">${n}</a>`;
+    });
+  let html = "", list = null, i = 0;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    const ul = line.match(/^[-•*]\s+(.*)/), ol = line.match(/^\d+[.)]\s+(.*)/);
+    const kind = ul ? "ul" : ol ? "ol" : null;
+    if (list && kind !== list) { html += `</${list}>`; list = null; }
+    if (kind) {
+      if (!list) { html += `<${kind}>`; list = kind; }
+      html += `<li data-line="${i}">${inline((ul || ol)[1])}</li>`;
+    } else {
+      html += `<p data-line="${i}">${inline(line)}</p>`;
+    }
+    i++;
+  }
+  return list ? html + `</${list}>` : html;
+}
+
+// Paint the source text: the parts the answer relies on go inside <mark>.
+// Each mark remembers which answer lines it supports (data-lines="0 2").
+function markText(text, spans = []) {
+  const merged = [];
+  for (const s of [...spans].sort((a, b) => a.start - b.start)) {
+    const last = merged[merged.length - 1];
+    if (last && s.start < last.end) { last.end = Math.max(last.end, s.end); last.lines.add(s.line); }
+    else merged.push({start: s.start, end: s.end, lines: new Set([s.line])});
+  }
+  let html = "", pos = 0;
+  for (const m of merged) {
+    html += esc(text.slice(pos, m.start));
+    html += `<mark data-lines="${[...m.lines].join(" ")}">${esc(text.slice(m.start, m.end))}</mark>`;
+    pos = m.end;
+  }
+  return html + esc(text.slice(pos));
+}
+
+function sourceCard(c, n, spans) {
+  const cited = n > 0;
+  const link = c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">فتح المصدر الرسمي ↗</a>` : "";
+  const legend = spans && spans.length ? `<span class="legend"><i></i>النص المستند إليه في الإجابة</span>` : "";
+  return `<details class="source${cited ? " cited" : ""}" id="src-${esc(c.doc_id)}" ${cited ? "open" : ""}>
+    <summary>
+      <span class="num">${cited ? n : "–"}</span>
+      <span class="stitle">${esc(c.title)}</span>
+      <span class="type">${TYPES[c.source] || "مصدر"}</span>
+      <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+    </summary>
+    <div class="stext">${markText(c.text, spans)}</div>
+    <div class="slinks">${link}${legend}</div>
+  </details>`;
+}
+
+function show(r, seconds) {
+  const order = numberCitations(r.answer).filter(id => r.sources.some(c => c.doc_id === id));
+  const titles = Object.fromEntries(r.sources.map(c => [c.doc_id, c.title]));
+  const hl = r.highlights || {};
+
+  $("answer").className = "answer" + (r.abstained ? " abstain" : "");
+  $("body").innerHTML = render(r.answer, order, titles);
+  $("warn").hidden = !r.bad_citations.length;
+  $("warn").textContent = "تنبيه: الإجابة تشير إلى مصادر غير موجودة ضمن نتائج البحث: " + r.bad_citations.join("، ");
+  $("took").textContent = `${seconds.toFixed(1)} ثانية`;
+  $("usedModel").textContent = $("model").selectedOptions[0].text;
+  $("usedModel").title = `Tokens since server start: ${r.tokens.input.toLocaleString()} in / ${r.tokens.output.toLocaleString()} out`;
+
+  const cited = order.map(id => r.sources.find(c => c.doc_id === id));
+  const others = r.sources.filter(c => !order.includes(c.doc_id));
+  $("cited").innerHTML = cited.map((c, i) => sourceCard(c, i + 1, hl[c.doc_id])).join("");
+  $("citedCount").textContent = cited.length;
+  $("citedWrap").hidden = !cited.length;
+  $("more").innerHTML = others.map(c => sourceCard(c, 0)).join("");
+  $("moreCount").textContent = others.length;
+  $("moreWrap").hidden = !others.length;
+  $("moreLabel").textContent = cited.length ? "مصادر أخرى تم البحث فيها" : "المصادر التي تم البحث فيها";
+  $("moreWrap").open = !cited.length;  // if nothing was cited, show what was searched
+}
+
+// ---------- Ask ----------
+let stepTimer;
+async function ask(question) {
+  $("btn").disabled = true;
+  $("result").hidden = $("error").hidden = $("examples").hidden = true;
+  $("loading").hidden = false;
+  let s = 0; $("step").textContent = STEPS[0];
+  stepTimer = setInterval(() => { s = Math.min(s + 1, STEPS.length - 1); $("step").textContent = STEPS[s]; }, 1800);
+  const t0 = performance.now();
+  try {
+    const res = await fetch("/ask", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({question, model: $("model").value}),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    show(await res.json(), (performance.now() - t0) / 1000);
+    $("result").hidden = false;
+  } catch (err) {
+    $("error").textContent = "تعذّر الحصول على إجابة، حاول مرة أخرى. (" + err.message + ")";
+    $("error").hidden = false;
+  } finally {
+    clearInterval(stepTimer);
+    $("loading").hidden = true;
+    $("btn").disabled = false;
+  }
+}
+
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const q = $("q").value.trim();
+  if (q) ask(q);
+});
+
+// Ctrl/Cmd + Enter sends the question.
+$("q").addEventListener("keydown", e => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("form").requestSubmit();
+});
+
+// Example questions fill the box and send.
+$("examples").addEventListener("click", e => {
+  const chip = e.target.closest(".chip");
+  if (!chip) return;
+  $("q").value = chip.textContent;
+  $("form").requestSubmit();
+});
+
+$("copy").addEventListener("click", async () => {
+  const text = $("body").innerText.trim();
+  await navigator.clipboard.writeText(text);
+  $("copy").textContent = "تم النسخ ✓";
+  setTimeout(() => $("copy").textContent = "نسخ الإجابة", 1500);
+});
+
+// ---------- Linking the answer and its sources ----------
+// Hovering a line of the answer (or one of its citation numbers) lights up that line
+// and the exact sentences in the sources that support it.
+function focusLine(line) {
+  document.querySelectorAll(".on").forEach(el => el.classList.remove("on"));
+  if (line == null) return;
+  document.querySelector(`[data-line="${line}"]`)?.classList.add("on");
+  document.querySelectorAll("mark[data-lines]").forEach(m => {
+    if (m.dataset.lines.split(" ").includes(String(line))) m.classList.add("on");
+  });
+}
+$("body").addEventListener("mouseover", e => focusLine(e.target.closest("[data-line]")?.dataset.line));
+$("body").addEventListener("mouseleave", () => focusLine(null));
+
+// Hovering a highlighted sentence in a source lights up the answer line it supports.
+document.addEventListener("mouseover", e => {
+  const m = e.target.closest("mark[data-lines]");
+  if (m) focusLine(m.dataset.lines.split(" ")[0]);
+});
+document.addEventListener("mouseout", e => { if (e.target.closest("mark[data-lines]")) focusLine(null); });
+
+// Clicking a citation number opens its source and scrolls to the supporting sentence.
+$("body").addEventListener("click", e => {
+  const a = e.target.closest(".cite");
+  if (!a) return;
+  const card = $("src-" + a.dataset.id);
+  if (!card) return;
+  card.open = true;
+  card.scrollIntoView({behavior: "smooth", block: "start"});
+  const line = a.closest("[data-line]")?.dataset.line;
+  const mark = [...card.querySelectorAll("mark")].find(m => m.dataset.lines.split(" ").includes(line)) || card.querySelector("mark");
+  if (mark) {
+    const box = card.querySelector(".stext");
+    box.scrollTop = mark.offsetTop - 20;
+    focusLine(line);
+  }
+  card.classList.add("flash");
+  setTimeout(() => card.classList.remove("flash"), 1400);
+});
+</script>
+</body>
+</html>
