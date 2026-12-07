@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+from .ids import IdRegistry
+
 RAW = Path("data/raw/faq")
 OUT = Path("data/processed/faq.jsonl")
 
@@ -39,6 +41,12 @@ def page_number(path: Path) -> int:
 
 def main() -> None:
     OUT.parent.mkdir(parents=True, exist_ok=True)
+    # The question text is the stable key. (We first tried the site's "uuid", but the
+    # API makes a new one on every request, so every FAQ looked new. Measure, don't assume.)
+    # The first time, keep today's ids from the current faq.jsonl.
+    seed = ({json.loads(l)["question"]: json.loads(l)["id"] for l in OUT.open(encoding="utf-8")}
+            if OUT.exists() else {})
+    registry = IdRegistry(RAW / "ids_by_question.json", "faq", 4, seed)
     seen = set()
     total = dupes = 0
     with OUT.open("w", encoding="utf-8") as f:
@@ -50,11 +58,12 @@ def main() -> None:
                     continue
                 seen.add(faq["question"])
                 total += 1
-                faq["id"] = f"faq{total:04d}"
+                faq["id"] = registry.get(faq["question"])
                 faq["source"] = "https://www.hrsd.gov.sa/contact-us/faq"
                 faq["page"] = page_number(path)
                 f.write(json.dumps(faq, ensure_ascii=False) + "\n")
-    print(f"{total} FAQs saved to {OUT} ({dupes} duplicates skipped)")
+    registry.save()
+    print(f"{total} FAQs saved to {OUT} ({dupes} duplicates skipped, {len(registry.new)} new ids)")
 
 
 if __name__ == "__main__":

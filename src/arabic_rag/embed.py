@@ -5,6 +5,7 @@ Then evaluate:                       python -m arabic_rag.evaluate dense
 """
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -28,16 +29,35 @@ def text_hash(chunk):
     return hashlib.md5((chunk["title"] + "\n" + chunk["text"]).encode()).hexdigest()[:12]
 
 
-def build():
+def build(incremental=False):
+    """Embed every chunk. incremental=True: reuse the saved vector of every chunk
+    whose text fingerprint didn't change, and only embed new or changed ones."""
     chunks = [json.loads(line) for line in open(DATA / "chunks.jsonl", encoding="utf-8")]
     texts = [c["title"] + "\n" + c["text"] for c in chunks]
-    print(f"Embedding {len(texts)} chunks on {DEVICE} ...")
-    vectors = load_model().encode(texts, batch_size=16, show_progress_bar=True,
-                                  normalize_embeddings=True)
-    np.save(DATA / "embeddings.npy", vectors.astype(np.float32))
+    hashes = [text_hash(c) for c in chunks]
+
+    old = {}  # hash -> saved vector
+    if incremental and (DATA / "embeddings_hashes.json").exists():
+        old_ids = json.loads((DATA / "embeddings_ids.json").read_text())
+        old_hashes = json.loads((DATA / "embeddings_hashes.json").read_text())
+        old_vectors = np.load(DATA / "embeddings.npy")
+        old = {old_hashes[cid]: old_vectors[n] for n, cid in enumerate(old_ids) if cid in old_hashes}
+
+    todo = [n for n, h in enumerate(hashes) if h not in old]
+    print(f"{len(chunks)} chunks: reusing {len(chunks) - len(todo)}, embedding {len(todo)} on {DEVICE} ...")
+    vectors = np.zeros((len(chunks), 1024), dtype=np.float32)  # BGE-M3 vectors have 1024 numbers
+    for n, h in enumerate(hashes):
+        if h in old:
+            vectors[n] = old[h]
+    if todo:
+        new = load_model().encode([texts[n] for n in todo], batch_size=16,
+                                  show_progress_bar=True, normalize_embeddings=True)
+        vectors[todo] = new
+    np.save(DATA / "embeddings.npy", vectors)
     (DATA / "embeddings_ids.json").write_text(json.dumps([c["id"] for c in chunks]))
-    (DATA / "embeddings_hashes.json").write_text(json.dumps({c["id"]: text_hash(c) for c in chunks}))
+    (DATA / "embeddings_hashes.json").write_text(json.dumps({c["id"]: h for c, h in zip(chunks, hashes)}))
     print("Saved", vectors.shape, "->", DATA / "embeddings.npy")
+    return len(todo)
 
 
 class Dense:
@@ -73,4 +93,4 @@ class Dense:
 
 
 if __name__ == "__main__":
-    build()
+    build(incremental="--changed" in sys.argv)  # python -m arabic_rag.embed --changed

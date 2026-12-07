@@ -14,6 +14,7 @@ from urllib.parse import unquote, urljoin
 import requests
 from lxml import html as lh
 
+from .ids import IdRegistry
 from .regulations import CATEGORIES, RAW
 
 BASE = "https://www.hrsd.gov.sa"
@@ -36,6 +37,10 @@ def field(slots: dict, name: str) -> dict | None:
 def read_listing(raw: Path, prefix: str) -> list[dict]:
     """One entry per regulation, from the saved listing pages."""
     pages = sorted((raw / "list").glob("page_*.json"), key=lambda p: int(p.stem.split("_")[1]))
+    # The URL is the stable key. The first time, keep the ids already in regulations.json.
+    old = raw / "regulations.json"
+    seed = {r["url"]: r["id"] for r in json.loads(old.read_text(encoding="utf-8"))} if old.exists() else {}
+    registry = IdRegistry(raw / "ids.json", prefix, 3, seed)
     regs = []
     for path in pages:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -48,7 +53,7 @@ def read_listing(raw: Path, prefix: str) -> list[dict]:
             body = field(slots, "body")
             tags = field(slots, "tags")
             regs.append({
-                "id": f"{prefix}{len(regs) + 1:03d}",
+                "id": registry.get(unquote(urljoin(BASE, href))),
                 "title": text_of(title),
                 "url": unquote(urljoin(BASE, href)),
                 "summary": text_of(body["items"][0]["content"]["output"]["#markup"]) if body else "",
@@ -56,6 +61,9 @@ def read_listing(raw: Path, prefix: str) -> list[dict]:
                 "published": date.get("start_gregorian"),
                 "audience": [text_of(t["content"]["#markup"]) for t in tags["items"]] if tags else [],
             })
+    registry.save()
+    if registry.new:
+        print(f"  {len(registry.new)} new items got ids: {[registry.ids[k] for k in registry.new]}")
     return regs
 
 
@@ -93,10 +101,16 @@ def download_pdf(url: str, path: Path, tries: int = 3) -> bool:
     return False
 
 
-def download_category(category: str) -> None:
+def download_category(category: str, refresh: bool = False) -> None:
+    """refresh=True (used by update.py): re-read every page, and re-download a PDF
+    when its link changed (the site publishes a new version under a new link)."""
     raw = RAW / category
     index = raw / "regulations.json"
-    if index.exists():
+    old_pdf_urls = {}
+    if refresh and index.exists():
+        old_pdf_urls = {p["file"]: p["url"] for r in json.loads(index.read_text(encoding="utf-8"))
+                        for p in r.get("pdfs", [])}
+    elif index.exists():
         done = json.loads(index.read_text(encoding="utf-8"))
         if not any(r.get("failed_pdfs") for r in done):
             print(f"[{category}] already downloaded, skipping (delete regulations.json to redo it)")
@@ -110,7 +124,7 @@ def download_category(category: str) -> None:
     for reg in regs:
         reg["page_file"] = f"pages/{reg['id']}.html"
         page_path = raw / reg["page_file"]
-        if page_path.exists():  # saved by an earlier run that was interrupted: reuse it
+        if page_path.exists() and not refresh:  # saved by an earlier run that was interrupted: reuse it
             page_html = page_path.read_text(encoding="utf-8")
         else:
             time.sleep(DELAY)
@@ -123,7 +137,8 @@ def download_category(category: str) -> None:
         for i, pdf_url in enumerate(pdf_links(page_html, reg["url"]), start=1):
             name = f"pdf/{reg['id']}_{i}.pdf"
             pdf_path = raw / name
-            if not is_complete_pdf(pdf_path) and not download_pdf(pdf_url, pdf_path):
+            changed = name in old_pdf_urls and old_pdf_urls[name] != unquote(pdf_url)
+            if (changed or not is_complete_pdf(pdf_path)) and not download_pdf(pdf_url, pdf_path):
                 reg.setdefault("failed_pdfs", []).append(unquote(pdf_url))
                 continue  # give up on this one file, keep going with the rest
             reg["pdfs"].append({"url": unquote(pdf_url), "file": name, "kb": pdf_path.stat().st_size // 1024})

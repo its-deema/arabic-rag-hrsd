@@ -1,6 +1,7 @@
 """Turn the 16 saved Labor Law chapter pages into one record per article."""
 import json
 from pathlib import Path
+from .ids import IdRegistry
 
 from lxml import html as lh
 
@@ -40,6 +41,10 @@ def articles_in(page_html: str) -> list[dict]:
 def main() -> None:
     chapters = json.loads((RAW / "chapters.json").read_text(encoding="utf-8"))
     OUT.parent.mkdir(parents=True, exist_ok=True)
+    # The article heading ("المادة السابعة والسبعون") is the stable key; first time, keep today's ids.
+    seed = ({json.loads(l)["article"]: json.loads(l)["id"] for l in OUT.open(encoding="utf-8")}
+            if OUT.exists() else {})
+    registry = IdRegistry(RAW / "ids.json", "law", 3, seed)
     total = repealed = 0
     with OUT.open("w", encoding="utf-8") as f:
         for ch in chapters:
@@ -49,7 +54,7 @@ def main() -> None:
                 text = "\n".join(a["lines"])
                 repealed += is_repealed(text)
                 f.write(json.dumps({
-                    "id": f"law{total:03d}",
+                    "id": registry.get(a["article"]),
                     "law": "نظام العمل",
                     "chapter": ch["label"],
                     "chapter_title": ch["title"],
@@ -60,7 +65,8 @@ def main() -> None:
                     "url": ch["url"],
                 }, ensure_ascii=False) + "\n")
             print(f"{ch['label']}: {len(arts)} articles")
-    print(f"{total} articles saved to {OUT} ({repealed} repealed)")
+    registry.save()
+    print(f"{total} articles saved to {OUT} ({repealed} repealed, {len(registry.new)} new ids)")
 
 
 if __name__ == "__main__":

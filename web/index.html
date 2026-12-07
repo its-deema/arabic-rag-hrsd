@@ -84,13 +84,17 @@
   .label { font-size: .8rem; font-weight: 600; color: var(--muted); letter-spacing: .02em; margin: 34px 0 10px; display: flex; align-items: center; gap: 8px; }
   .label .count { background: var(--line); color: var(--muted); border-radius: 999px; padding: 0 8px; font-weight: 500; }
   .answer { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px 24px 14px; }
-  .answer .body p { margin: 0 0 10px; }
-  .answer .body ul, .answer .body ol { margin: 0 0 10px; padding-inline-start: 22px; }
-  .answer .body li { margin-bottom: 6px; }
-  .answer [data-line] { border-radius: 6px; transition: background .15s; }
+  .answer .body { font-size: 1.04rem; line-height: 2; }
+  .answer .body p { margin: 0 0 12px; }
+  .answer .body ul, .answer .body ol { margin: 0 0 12px; padding-inline-start: 20px; }
+  .answer .body li { margin-bottom: 8px; padding-inline-start: 4px; }
+  .answer .body li::marker { color: var(--accent); font-weight: 600; }
+  .answer .body > :last-child, .answer .body li:last-child { margin-bottom: 0; }
+  .answer [data-line] { border-radius: 6px; transition: background .15s; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
   .answer [data-line].on { background: var(--accent-soft); }
   .answer.abstain { background: var(--info-soft); border-color: var(--info-line); color: var(--info); }
   .answer.abstain [data-line].on { background: none; }
+  .note { font-size: .85rem; margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: var(--info-soft); color: var(--info); border: 1px solid var(--info-line); }
   .answer.abstain .foot { border-color: var(--info-line); }
   .foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; color: var(--muted); font-size: .82rem; }
   .foot .ltr { direction: ltr; }
@@ -99,10 +103,13 @@
   .warn { color: var(--bad); font-size: .85rem; margin-top: 8px; }
 
   /* Citation numbers inside the answer */
+  /* .cites holds 1+ numbers and is glued to the word before it, so it never drops to a line by itself */
+  .cites { white-space: nowrap; }
   .cite {
-    display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; margin-inline: 4px 1px;
-    border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: .72rem; font-weight: 600;
-    text-decoration: none; vertical-align: 2px; cursor: pointer; transition: background .15s, color .15s;
+    display: inline; unicode-bidi: isolate; padding: .05em .42em; margin-inline-start: 3px;
+    border-radius: 5px; background: var(--accent-soft); color: var(--accent);
+    font-size: .68em; font-weight: 600; line-height: 1.6; text-align: center; vertical-align: .45em;
+    text-decoration: none; cursor: pointer; transition: background .15s, color .15s;
   }
   .cite:hover, .cite.on { background: var(--accent); color: #fff; }
 
@@ -121,7 +128,7 @@
   .type { flex: none; font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 9px; }
   .chev { flex: none; color: var(--faint); transition: transform .2s; }
   .source[open] .chev { transform: rotate(180deg); }
-  .stext { position: relative; padding: 0 16px 6px; margin: 0 16px; white-space: pre-wrap; font-size: .95rem; color: #39423e; max-height: 340px; overflow: auto; border-top: 1px solid var(--line); padding-top: 12px; }
+  .stext { position: relative; padding: 0 16px 6px; margin: 0 16px; white-space: pre-wrap; font-size: .95rem; line-height: 1.95; color: #39423e; max-height: 340px; overflow: auto; border-top: 1px solid var(--line); padding-top: 12px; }
   .stext mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 1px 0; transition: background .15s; }
   .stext mark.on { background: var(--mark-strong); }
   .slinks { display: flex; gap: 16px; align-items: center; padding: 8px 16px 12px; font-size: .82rem; color: var(--muted); }
@@ -190,6 +197,8 @@
     <div class="answer" id="answer">
       <div class="body" id="body"></div>
       <div class="warn" id="warn" hidden></div>
+      <div class="note" id="numNote" hidden></div>
+      <div class="note" id="piiNote" hidden></div>
       <div class="foot">
         <span id="took"></span>
         <span class="ltr" id="usedModel"></span>
@@ -230,12 +239,17 @@ function numberCitations(answer) {
 // paragraphs, and [law111] citations into small numbered links.
 // Every non-empty line gets data-line="i", the same numbering the server uses for highlights.
 function render(text, order, titles) {
+  const cite = id => {
+    const n = order.indexOf(id) + 1;  // 0 = not one of the sources (listed in the warning instead)
+    return n ? `<a class="cite" data-id="${id}" title="${esc(titles[id] || id)}">${n}</a>` : "";
+  };
   const inline = s => esc(s)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\s*\[([A-Za-z0-9_#]+)\]/g, (_, id) => {
-      const n = order.indexOf(id) + 1;
-      return `<a class="cite" data-id="${id}" title="${esc(titles[id] || id)}">${n}</a>`;
-    });
+    // "text [a] [b]." -> "text.[a][b]": the full stop goes before the numbers, like footnotes
+    .replace(/((?:\s*\[[A-Za-z0-9_#]+\])+)\s*([.،,؛:!؟])/g, "$2$1")
+    // a group of citations becomes one unbreakable block stuck to the word before it
+    .replace(/(?:\s*\[[A-Za-z0-9_#]+\])+/g, group =>
+      `<span class="cites">${[...group.matchAll(/\[([A-Za-z0-9_#]+)\]/g)].map(m => cite(m[1])).join("")}</span>`);
   let html = "", list = null, i = 0;
   for (const raw of text.split("\n")) {
     const line = raw.trim();
@@ -293,10 +307,19 @@ function show(r, seconds) {
   const titles = Object.fromEntries(r.sources.map(c => [c.doc_id, c.title]));
   const hl = r.highlights || {};
 
-  $("answer").className = "answer" + (r.abstained ? " abstain" : "");
+  $("answer").className = "answer" + (r.abstained || r.blocked ? " abstain" : "");
   $("body").innerHTML = render(r.answer, order, titles);
   $("warn").hidden = !r.bad_citations.length;
   $("warn").textContent = "تنبيه: الإجابة تشير إلى مصادر غير موجودة ضمن نتائج البحث: " + r.bad_citations.join("، ");
+  // numbers in the answer that the cited sources don't contain (often the model's own math)
+  const nums = r.unverified_numbers || [];
+  $("numNote").hidden = !nums.length;
+  $("numNote").textContent = `يُرجى التحقق من ${nums.length > 1 ? "الأرقام" : "الرقم"} ${nums.join("، ")}: غير مذكور نصًا في المصادر، وقد يكون ناتجًا عن حساب.`;
+  // personal data (phone, ID...) the server hid before answering
+  const PII = {phone: "رقم الجوال", national_id: "رقم الهوية", email: "البريد الإلكتروني", iban: "رقم الحساب البنكي"};
+  const pii = r.pii || [];
+  $("piiNote").hidden = !pii.length;
+  $("piiNote").textContent = `تم إخفاء بيانات شخصية من سؤالك قبل معالجته (${pii.map(k => PII[k] || k).join("، ")}).`;
   $("took").textContent = `${seconds.toFixed(1)} ثانية`;
   $("usedModel").textContent = $("model").selectedOptions[0].text;
   $("usedModel").title = `Tokens since server start: ${r.tokens.input.toLocaleString()} in / ${r.tokens.output.toLocaleString()} out`;

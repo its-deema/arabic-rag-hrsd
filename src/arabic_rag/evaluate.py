@@ -19,11 +19,12 @@ def load(path):
         return [json.loads(line) for line in f]
 
 
-def main():
+def main(method=None):
+    """Prints the scores and returns (recall, mrr), so update.py can use them."""
     chunks = load(ROOT / "data/processed/chunks.jsonl")
     questions = [q for q in load(ROOT / "eval/questions.jsonl") if q["answerable"]]
 
-    method = sys.argv[1] if len(sys.argv) > 1 else "bm25"
+    method = method or (sys.argv[1] if len(sys.argv) > 1 else "bm25")
     print(f"Method: {method}, {len(chunks)} chunks")
     texts = [c["title"] + "\n" + c["text"] for c in chunks]
     ids = [c["id"] for c in chunks]
@@ -60,6 +61,7 @@ def main():
     for q, found in misses:
         print(f"  {q['id']} [{q['style']}] {q['question'][:60]}")
         print(f"       wanted {q['sources']}  got {found}")
+    return hits / n, rr / n
 
 
 if __name__ == "__main__":

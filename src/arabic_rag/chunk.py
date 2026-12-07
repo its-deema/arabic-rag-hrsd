@@ -156,7 +156,7 @@ def main():
     print("\nPDF Arabic repairs:")
     for kind, n in fixer.counts.items():
         print(f"  {kind:14} {n:6}")
-    print("Chunk text changed: run python -m arabic_rag.embed again.")
+    print("If chunk text changed, embed again: python -m arabic_rag.embed --changed")
 
 
 if __name__ == "__main__":

@@ -11,3 +11,4 @@ data/processed/*
 !data/processed/.gitkeep
 qdrant_storage/
 .DS_Store
+data/snapshots/
