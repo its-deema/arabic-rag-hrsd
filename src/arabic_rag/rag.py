@@ -14,7 +14,7 @@ import re
 import sys
 
 from .evaluate import ROOT, load
-from .generate import MODEL, TOKENS, generate
+from .generate import TOKENS, generate
 from .guardrails import check
 from .numbers import check_numbers
 
@@ -26,6 +26,15 @@ TOP_K = 5
 # only a floor for hopeless questions, safely below the lowest answerable (0.499).
 MIN_SCORE = 0.40
 NO_ANSWER = "لا تتوفر لدي معلومات كافية في المصادر المتاحة للإجابة على هذا السؤال."
+
+# Model routing: the guardrail classifier says simple or complex, and this
+# table says which model each tier means. The router never names a model
+# itself, so moving to OpenRouter later only changes this table + generate().
+ROUTES = {"simple": "claude-haiku-5-5", "complex": "claude-sonnet-5-5"}
+# Safety net: if the small model says "I don't know" although search found a
+# strong match, the answer is probably there and it played too safe, so we ask
+# the strong model once. A starting guess, checked with evaluate_answers.
+RETRY_SCORE = 0.55
 
 SYSTEM = f"""You answer questions about the Saudi private-sector Labor Law and the
 Ministry of Human Resources (HRSD) regulations and FAQs. Your users are
@@ -82,25 +91,39 @@ class RAG:
         return found
 
     def ask(self, question, model=None, guard=True):
-        # Guardrail 1: mask personal data, block off-topic questions and attacks.
+        """model=None: routing picks the model. A model name forces that model (for tests)."""
+        # Guardrail 1: mask personal data, block off-topic questions and attacks,
+        # and (same call) rate the question simple or complex for routing.
         g = check(question) if guard else {"question": question, "pii": [], "label": "labor",
-                                           "blocked": False, "message": None}
+                                           "complexity": "complex", "blocked": False,
+                                           "message": None}
         if g["blocked"]:  # stop here: no search, no answering LLM, no cost
             return {"question": g["question"], "answer": g["message"], "abstained": False,
                     "blocked": g["label"], "pii": g["pii"], "cited": [], "bad_citations": [],
-                    "retrieved": [], "sources": []}
+                    "retrieved": [], "sources": [], "model": None, "route": None}
         question = g["question"]  # from here on, only the masked question is used
 
         found = self.retrieve(question)
         if MIN_SCORE is not None and found[0]["score"] < MIN_SCORE:  # guardrail 2
             return {"question": question, "answer": NO_ANSWER, "abstained": True,
                     "blocked": "low_score", "pii": g["pii"], "cited": [], "bad_citations": [],
-                    "retrieved": [c["doc_id"] for c in found], "sources": found}
+                    "retrieved": [c["doc_id"] for c in found], "sources": found,
+                    "model": None, "route": None}
         sources = "\n\n".join(
             f'<source id="{c["doc_id"]}">\n{c["title"]}\n{c["text"]}\n</source>' for c in found
         )
         prompt = f"{sources}\n\nQuestion: {question}"
+
+        if model:  # forced by the caller, no routing
+            route = "forced"
+        else:
+            route = g["complexity"] or "complex"
+            model = ROUTES[route]
         answer = generate(prompt, system=SYSTEM, model=model).strip()
+        if (route == "simple" and NO_ANSWER in answer
+                and found[0]["score"] >= RETRY_SCORE):  # the safety net
+            route, model = "simple->retry", ROUTES["complex"]
+            answer = generate(prompt, system=SYSTEM, model=model).strip()
 
         given = {c["doc_id"] for c in found}
         cited = sorted(set(re.findall(r"\[([A-Za-z0-9_#]+)\]", answer)))
@@ -114,6 +137,8 @@ class RAG:
             "sources": found,  # the full chunks, so a UI can show their text
             "blocked": None,
             "pii": g["pii"],
+            "model": model,  # which model wrote this answer
+            "route": route,  # simple, complex, simple->retry, or forced
             # Guardrail 3: numbers the cited sources don't contain (often the model's own
             # calculations; shown as a "please verify" note, not blocked).
             "unverified_numbers": check_numbers(answer, found),
@@ -123,7 +148,7 @@ class RAG:
 if __name__ == "__main__":
     question = sys.argv[1] if len(sys.argv) > 1 else "ما هي مدة الإجازة السنوية؟"
     result = RAG().ask(question)
-    print(f"Model: {MODEL}\n")
+    print(f"Model: {result['model']}  (route: {result['route']})\n")
     print(result["answer"])
     print(f"\nRetrieved:     {result['retrieved']}")
     print(f"Cited:         {result['cited']}")

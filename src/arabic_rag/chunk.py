@@ -42,6 +42,16 @@ GOVERNMENT = {
     "evi087",  # نقاط الترقية بالمفاضلة
 }
 
+# Records that still state a rule the Labor Law amendments changed. The site
+# didn't update them, and a model that trusts them gives the OLD rule (q017:
+# Haiku quoted faq0321's 90-day probation). Everything still true in them is
+# also in a law article, so skipping them loses nothing. Add new finds here.
+OUTDATED = {
+    "faq0321": "probation 90 days, extendable to 180; law054 now: 180 in total",
+    "faq0325": "maternity leave 10 weeks; law154 now: 12 weeks (iddah part is in law163)",
+    "faq0318": "60 days' notice for both sides; law076 now: 30 from the worker, 60 from the employer",
+}
+
 
 def read(name):
     with open(DATA / name, encoding="utf-8") as f:
@@ -120,6 +130,8 @@ def law_chunks():
 
 def faq_chunks():
     for r in read("faq.jsonl"):
+        if r["id"] in OUTDATED:
+            continue
         yield {"id": r["id"], "source": "faq", "doc_id": r["id"],
                "title": r["question"],
                "text": r["question"] + "\n" + r["answer"], "url": r["source"]}

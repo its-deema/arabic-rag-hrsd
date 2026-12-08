@@ -7,12 +7,15 @@ Runs all 50 questions through RAG and counts what code can check by itself:
 Whether the answer TEXT is correct, code can't tell. So every answer is saved
 next to the reference answer in eval/results/, for you to read.
 
-Run:  python -m arabic_rag.evaluate_answers
+Run:  python -m arabic_rag.evaluate_answers                               (routing picks the model)
+      LLM_MODEL=claude-sonnet-5-5 python -m arabic_rag.evaluate_answers   (one model for all)
 """
 import json
+import os
+from collections import Counter
 
 from .evaluate import ROOT, load
-from .generate import MODEL, TOKENS
+from .generate import TOKENS
 from .rag import RAG
 
 
@@ -21,15 +24,21 @@ def main():
     rag = RAG()
     out_dir = ROOT / "eval/results"
     out_dir.mkdir(exist_ok=True)
-    out_path = out_dir / f"answers_{MODEL}.jsonl"
+    forced = os.getenv("LLM_MODEL")  # set: every question uses it. unset: routing.
+    name = forced or "routed"
+    out_path = out_dir / f"answers_{name}.jsonl"
+    routes, models = Counter(), Counter()
 
     answered = wrong_refusal = right_refusal = made_up = 0
     cited_right = bad_cites = with_unverified = 0
     problems = []
     with open(out_path, "w", encoding="utf-8") as out:
         for n, q in enumerate(questions, start=1):
-            r = rag.ask(q["question"])
-            print(f"{n}/{len(questions)} {q['id']}", "abstained" if r["abstained"] else "answered")
+            r = rag.ask(q["question"], model=forced)
+            routes[r.get("route")] += 1
+            models[r.get("model")] += 1
+            print(f"{n}/{len(questions)} {q['id']}", "abstained" if r["abstained"] else "answered",
+                  f"[{r.get('route')} -> {r.get('model')}]")
             bad_cites += len(r["bad_citations"])
             with_unverified += bool(r.get("unverified_numbers"))
             if q["answerable"]:
@@ -52,12 +61,15 @@ def main():
                    "reference": q["answer"], "answer": r["answer"], "cited": r["cited"],
                    "wanted": q["sources"], "retrieved": r["retrieved"],
                    "bad_citations": r["bad_citations"],
-                   "unverified_numbers": r.get("unverified_numbers", [])}
+                   "unverified_numbers": r.get("unverified_numbers", []),
+                   "model": r.get("model"), "route": r.get("route")}
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     n_yes = sum(q["answerable"] for q in questions)
     n_no = len(questions) - n_yes
-    print(f"\nModel: {MODEL}")
+    print(f"\nModel: {name}")
+    print(f"Routes: {dict(routes)}")
+    print(f"Answered by: {dict(models)}   (None = blocked or low score, no LLM)")
     print(f"Answerable   ({n_yes}): answered {answered}, wrongly refused {wrong_refusal}")
     print(f"               answers citing a labelled right source: {cited_right}/{answered}")
     print(f"Unanswerable ({n_no}): correctly refused {right_refusal}, answered anyway {made_up}")
