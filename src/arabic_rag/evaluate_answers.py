@@ -30,7 +30,7 @@ def main():
     routes, models = Counter(), Counter()
 
     answered = wrong_refusal = right_refusal = made_up = 0
-    cited_right = bad_cites = with_unverified = 0
+    cited_right = bad_cites = with_unverified = partial = 0
     problems = []
     with open(out_path, "w", encoding="utf-8") as out:
         for n, q in enumerate(questions, start=1):
@@ -41,6 +41,7 @@ def main():
                   f"[{r.get('route')} -> {r.get('model')}]")
             bad_cites += len(r["bad_citations"])
             with_unverified += bool(r.get("unverified_numbers"))
+            partial += bool(r.get("partial"))
             if q["answerable"]:
                 if r["abstained"]:
                     wrong_refusal += 1
@@ -62,7 +63,8 @@ def main():
                    "wanted": q["sources"], "retrieved": r["retrieved"],
                    "bad_citations": r["bad_citations"],
                    "unverified_numbers": r.get("unverified_numbers", []),
-                   "model": r.get("model"), "route": r.get("route")}
+                   "model": r.get("model"), "route": r.get("route"),
+                   "partial": r.get("partial", False)}
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     n_yes = sum(q["answerable"] for q in questions)
@@ -74,6 +76,7 @@ def main():
     print(f"               answers citing a labelled right source: {cited_right}/{answered}")
     print(f"Unanswerable ({n_no}): correctly refused {right_refusal}, answered anyway {made_up}")
     print(f"Bad citations (ids we never gave it): {bad_cites}")
+    print(f"Partial answers (kind C, one part not covered): {partial}")
     print(f"Answers with numbers not in their cited sources: {with_unverified}")
     print(f"Tokens: {TOKENS}")
     if problems:

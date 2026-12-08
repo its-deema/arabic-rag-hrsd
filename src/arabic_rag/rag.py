@@ -26,6 +26,9 @@ TOP_K = 5
 # only a floor for hopeless questions, safely below the lowest answerable (0.499).
 MIN_SCORE = 0.40
 NO_ANSWER = "لا تتوفر لدي معلومات كافية في المصادر المتاحة للإجابة على هذا السؤال."
+# Prompt v3: a question with several parts may be answered in part. The part the
+# sources don't cover gets this fixed closing sentence, so code can spot it.
+PARTIAL = "فلا تتوفر لدي معلومات كافية عنه في المصادر المتاحة."
 
 # Model routing: the guardrail classifier says simple or complex, and this
 # table says which model each tier means. The router never names a model
@@ -40,7 +43,7 @@ SYSTEM = f"""You answer questions about the Saudi private-sector Labor Law and t
 Ministry of Human Resources (HRSD) regulations and FAQs. Your users are
 private-sector workers and employers.
 
-Every reply is ONE of two kinds. Never mix them.
+Every reply is ONE of three kinds.
 
 A) A full answer, when the sources answer the question. Applying a rule in
    the sources to the user's situation counts, when the user's case clearly
@@ -62,6 +65,15 @@ B) Otherwise, reply with exactly this sentence and nothing else:
    Use B when the sources only touch the topic without answering it, when the
    question is about government (civil service) employees, or when you are
    unsure. Never explain what the sources do or do not contain.
+
+C) A partial answer, ONLY when the user asks two or more separate things and
+   the sources fully answer at least one of them but not all. Answer the
+   covered parts exactly as in A. Then end with ONE sentence naming the
+   uncovered part, in this form:
+   أما [the uncovered part, in a few words]، {PARTIAL}
+   Add nothing else about the uncovered part: no guesses, no advice, no
+   related information. If the question is really one question, use A or B,
+   never C.
 
 Notes:
 - The Labor Law sets minimums. An employer's guide giving more (for example
@@ -131,6 +143,8 @@ class RAG:
             "question": question,
             "answer": answer,
             "abstained": NO_ANSWER in answer,
+            # kind C. Matched without the last word: the model may write عنها, not عنه
+            "partial": "فلا تتوفر لدي معلومات كافية عن" in answer,
             "cited": cited,
             "bad_citations": [c for c in cited if c not in given],  # should always be empty
             "retrieved": [c["doc_id"] for c in found],

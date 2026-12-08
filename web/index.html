@@ -151,6 +151,14 @@
   .sitem.sel { background: var(--accent-soft); color: var(--accent); }
   .sitem.rel { color: #39423e; display: flex; gap: 8px; }
   .sitem.rel svg { flex: none; margin-top: 5px; color: var(--accent); }
+  /* saved/history row: the question link + a small delete icon that shows on hover */
+  .srow { position: relative; }
+  .srow .sitem { padding-inline-end: 36px; }
+  .sdel { position: absolute; inset-inline-end: 6px; top: 6px; width: 26px; height: 26px; display: grid; place-items: center;
+    border: 0; border-radius: 7px; background: none; color: var(--faint); cursor: pointer; opacity: 0; transition: opacity .15s, color .15s, background .15s; }
+  .srow:hover .sdel, .sdel:focus-visible { opacity: 1; }
+  .sdel:hover { color: var(--bad); background: #f6e9e8; }
+  @media (hover: none) { .sdel { opacity: 1; } }
   .sempty { color: var(--faint); font-size: .82rem; padding: 2px 10px 6px; line-height: 1.7; }
   .sfoot { border-top: 1px solid var(--line); padding: 10px 16px; font-size: .76rem; color: var(--faint); display: flex; align-items: center; gap: 8px; }
   .sfoot button { margin-inline-start: auto; border: 0; background: none; color: var(--accent); font-size: .76rem; cursor: pointer; padding: 0; }
@@ -569,12 +577,16 @@ $("closeMenu").addEventListener("click", () => setMenu(false));
 $("scrim").addEventListener("click", () => setMenu(false));
 document.addEventListener("keydown", e => { if (e.key === "Escape" && narrow()) setMenu(false); });
 
+const BIN = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>`;
 function renderMenu() {
   const list = loadSaved();
   $("savedList").innerHTML = list.length ? list.map(x => `
-    <a class="sitem${shownKind === "saved" && shown.id === x.id ? " sel" : ""}" href="#saved/${x.id}">
-      ${esc(x.question)}<small>${when(x.savedAt)}</small>
-    </a>`).join("")
+    <div class="srow">
+      <a class="sitem${shownKind === "saved" && shown.id === x.id ? " sel" : ""}" href="#saved/${x.id}">
+        ${esc(x.question)}<small>${when(x.savedAt)}</small>
+      </a>
+      <button class="sdel" type="button" data-id="${x.id}" title="حذف من المحفوظات" aria-label="حذف من المحفوظات">${BIN}</button>
+    </div>`).join("")
     : `<div class="sempty">لا توجد إجابات محفوظة بعد. اضغط «حفظ» تحت أي إجابة لتظهر هنا.</div>`;
   $("exportSaved").hidden = !list.length;
   // related questions for the answer on screen (saved one, or the newest)
@@ -585,9 +597,12 @@ function renderMenu() {
   // history: every question asked in this browser, newest first
   const hist = loadHistory();
   $("historyList").innerHTML = hist.length ? hist.map(x => `
-    <a class="sitem${shownKind === "history" && shown.id === x.id ? " sel" : ""}" href="#history/${x.id}">
-      ${esc(x.question)}<small>${when(x.askedAt)}</small>
-    </a>`).join("")
+    <div class="srow">
+      <a class="sitem${shownKind === "history" && shown.id === x.id ? " sel" : ""}" href="#history/${x.id}">
+        ${esc(x.question)}<small>${when(x.askedAt)}</small>
+      </a>
+      <button class="sdel" type="button" data-id="${x.id}" title="حذف من السجل" aria-label="حذف من السجل">${BIN}</button>
+    </div>`).join("")
     : `<div class="sempty">ستظهر هنا الأسئلة التي تطرحها.</div>`;
   $("clearHistory").hidden = !hist.length;
 }
@@ -754,6 +769,28 @@ $("clearHistory").addEventListener("click", () => {
   localStorage.removeItem(HKEY);
   toast("مُسح السجل");
   if (shownKind === "history") location.hash = ""; else renderMenu();
+});
+
+// Delete one saved answer (trash icon next to it in the menu).
+$("savedList").addEventListener("click", e => {
+  const b = e.target.closest(".sdel");
+  if (!b) return;
+  e.preventDefault();
+  const id = Number(b.dataset.id);
+  storeSaved(loadSaved().filter(x => x.id !== id));
+  toast("أُزيلت من المحفوظات");
+  if (shownKind === "saved" && shown.id === id) location.hash = ""; else { renderMenu(); updateSaveButton(); }
+});
+
+// Delete one question from the history (trash icon next to it).
+$("historyList").addEventListener("click", e => {
+  const b = e.target.closest(".sdel");
+  if (!b) return;
+  e.preventDefault();
+  const id = Number(b.dataset.id);
+  localStorage.setItem(HKEY, JSON.stringify(loadHistory().filter(x => x.id !== id)));
+  toast("حُذف من السجل");
+  if (shownKind === "history" && shown.id === id) location.hash = ""; else renderMenu();
 });
 
 // On a history item, "save" copies it into the saved answers.
