@@ -14,11 +14,15 @@ import re
 import sys
 
 from .evaluate import ROOT, load
-from .generate import TOKENS, generate
+from .generate import LAST, TOKENS, generate
 from .guardrails import check
 from .numbers import check_numbers
 
 TOP_K = 5
+# Complex questions (Sonnet) need several rules at once, e.g. "is ending my contract
+# under Art. 75 a resignation, and do I get the award?" needs Art. 74, 84 and 85.
+# So they get more sources. Simple questions keep 5: one rule, less noise, cheaper.
+TOP_K_COMPLEX = 8
 # Guardrail 2: if even the best chunk is less similar than this, the answer is
 # almost surely not in our data, so we say "I don't know" without calling the LLM.
 # Picked with evaluate_threshold: answerable and unanswerable questions overlap
@@ -76,6 +80,12 @@ C) A partial answer, ONLY when the user asks two or more separate things and
    never C.
 
 Notes:
+- The user's story is their account, not a fact. When the answer depends on
+  how their case is classified (for example, whether ending a contract counts
+  as a resignation, or whether a reason counts as legitimate) and the sources
+  do not settle it, do not decide it yourself. Say what it depends on, cite
+  the rules for each possibility, and give the result of each. Never end with
+  a verdict on a classification the sources leave open.
 - The Labor Law sets minimums. An employer's guide giving more (for example
   more leave days) is not a contradiction. If the question is general, answer
   with what the law says.
@@ -90,17 +100,24 @@ class RAG:
         self.chunks = load(ROOT / "data/processed/chunks.jsonl")
         self.index = Dense([c["id"] for c in self.chunks])
 
-    def retrieve(self, question):
-        """Top 5 chunks, at most one per document, so one page can't fill two slots."""
+    def retrieve(self, question, k=TOP_K):
+        """Top k chunks, at most one per document, so one page can't fill two slots."""
         found, seen = [], set()
         for i, score in self.index.search_scored(question, k=50):
             c = self.chunks[i]
             if c["doc_id"] not in seen:
                 seen.add(c["doc_id"])
                 found.append(dict(c, score=round(score, 3)))  # a copy, with its similarity
-            if len(found) == TOP_K:
+            if len(found) == k:
                 break
         return found
+
+    @staticmethod
+    def prompt(question, found):
+        sources = "\n\n".join(
+            f'<source id="{c["doc_id"]}">\n{c["title"]}\n{c["text"]}\n</source>' for c in found
+        )
+        return f"{sources}\n\nQuestion: {question}"
 
     def ask(self, question, model=None, guard=True):
         """model=None: routing picks the model. A model name forces that model (for tests)."""
@@ -115,27 +132,30 @@ class RAG:
                     "retrieved": [], "sources": [], "model": None, "route": None}
         question = g["question"]  # from here on, only the masked question is used
 
-        found = self.retrieve(question)
-        if MIN_SCORE is not None and found[0]["score"] < MIN_SCORE:  # guardrail 2
-            return {"question": question, "answer": NO_ANSWER, "abstained": True,
-                    "blocked": "low_score", "pii": g["pii"], "cited": [], "bad_citations": [],
-                    "retrieved": [c["doc_id"] for c in found], "sources": found,
-                    "model": None, "route": None}
-        sources = "\n\n".join(
-            f'<source id="{c["doc_id"]}">\n{c["title"]}\n{c["text"]}\n</source>' for c in found
-        )
-        prompt = f"{sources}\n\nQuestion: {question}"
-
         if model:  # forced by the caller, no routing
             route = "forced"
         else:
             route = g["complexity"] or "complex"
             model = ROUTES[route]
-        answer = generate(prompt, system=SYSTEM, model=model).strip()
+        found = self.retrieve(question, k=TOP_K_COMPLEX if route == "complex" else TOP_K)
+        if MIN_SCORE is not None and found[0]["score"] < MIN_SCORE:  # guardrail 2
+            return {"question": question, "answer": NO_ANSWER, "abstained": True,
+                    "blocked": "low_score", "pii": g["pii"], "cited": [], "bad_citations": [],
+                    "retrieved": [c["doc_id"] for c in found], "sources": found,
+                    "model": None, "route": None}
+        answer = generate(self.prompt(question, found), system=SYSTEM, model=model).strip()
+        if not answer:  # empty reply. q045 (work injuries) got stop_reason=refusal: a safety
+            # filter misfiring on injury/medical wording in some of the 8 sources. The same
+            # question with 5 sources was fine, so retry with fewer sources and more budget.
+            print(f"  empty answer (stop_reason={LAST['stop_reason']}), retrying with {TOP_K} sources")
+            found = found[:TOP_K]
+            answer = generate(self.prompt(question, found), system=SYSTEM, model=model,
+                              max_tokens=8000).strip() or NO_ANSWER  # never show an empty answer
         if (route == "simple" and NO_ANSWER in answer
                 and found[0]["score"] >= RETRY_SCORE):  # the safety net
             route, model = "simple->retry", ROUTES["complex"]
-            answer = generate(prompt, system=SYSTEM, model=model).strip()
+            found = self.retrieve(question, k=TOP_K_COMPLEX)  # the strong model gets more sources
+            answer = generate(self.prompt(question, found), system=SYSTEM, model=model).strip()
 
         given = {c["doc_id"] for c in found}
         cited = sorted(set(re.findall(r"\[([A-Za-z0-9_#]+)\]", answer)))

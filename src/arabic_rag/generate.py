@@ -19,6 +19,9 @@ MODEL = os.getenv("LLM_MODEL", "claude-haiku-5-5")
 
 # Running total of tokens, so we can see what a run costs.
 TOKENS = {"input": 0, "output": 0}
+# Why the last call stopped ("end_turn" is normal). "max_tokens" means thinking
+# used up the budget before any answer text; "refusal" means the model declined.
+LAST = {"stop_reason": None}
 
 _client = None
 
@@ -41,6 +44,7 @@ def generate(prompt, system=None, max_tokens=4000, model=None, **extra):
     TOKENS["input"] += response.usage.input_tokens
     TOKENS["output"] += response.usage.output_tokens
 
+    LAST["stop_reason"] = response.stop_reason
     if response.stop_reason == "refusal":  # the model declined to answer
         return ""
     # The reply is a list of blocks (thinking, text, ...). Keep only the text.

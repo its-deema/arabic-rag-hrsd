@@ -42,6 +42,14 @@ GOVERNMENT = {
     "evi087",  # نقاط الترقية بالمفاضلة
 }
 
+# The FAQ pages also hold a civil-service section: faq0503 to faq0718 (site
+# pages 43-61), questions about government employees (بند الأجور, المرتبة,
+# الانتداب, لائحة الحقوق والمزايا المالية). Like GOVERNMENT above, they are the
+# wrong rules for our users, and they crowd out labor-law sources: an
+# end-of-service question got 3 of its 5 slots from them. Ids are stable (ids.py),
+# so a range is safe; new FAQs get new numbers after the current last one.
+GOVERNMENT_FAQ = range(503, 719)
+
 # Records that still state a rule the Labor Law amendments changed. The site
 # didn't update them, and a model that trusts them gives the OLD rule (q017:
 # Haiku quoted faq0321's 90-day probation). Everything still true in them is
@@ -130,7 +138,7 @@ def law_chunks():
 
 def faq_chunks():
     for r in read("faq.jsonl"):
-        if r["id"] in OUTDATED:
+        if r["id"] in OUTDATED or int(r["id"][3:]) in GOVERNMENT_FAQ:
             continue
         yield {"id": r["id"], "source": "faq", "doc_id": r["id"],
                "title": r["question"],
